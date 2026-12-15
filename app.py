@@ -238,7 +238,12 @@ st.divider()
 st.subheader("🔍 Top 10 Maiores Remunerações Brutas (anônimo)")
 top10 = preparar_top10(df, incluir_13=incluir_13, agregacao=agregacao).head(10)
 
-tabela_top = top10[["cargo", "lotação", "valor_bruto_num", "competencia"]].copy()
+# Garante as colunas esperadas (defensivo)
+for c in ["cargo", "lotacao", "valor_bruto_num", "competencia"]:
+    if c not in top10.columns:
+        top10[c] = ""
+
+tabela_top = top10[["cargo", "lotacao", "valor_bruto_num", "competencia"]].copy()
 tabela_top.insert(0, "Posição", range(1, len(tabela_top) + 1))
 tabela_top["valor_bruto_num"] = tabela_top["valor_bruto_num"].map(moeda)
 tabela_top.columns = ["Posição", "Cargo", "Lotação", "Valor Bruto", "Competência"]
@@ -247,8 +252,7 @@ st.caption("Anonimizado: nomes e matrículas não são exibidos. "
            "`Competência` = mês/ano do maior valor recebido no ano "
            "(`13/aaaa` = 13º salário; `aaaa (soma)` = soma dos registros).")
 
-# Gráfico do Top 10
-rotulo = top10["cargo"] + " — " + top10["lotação"]
+rotulo = top10["cargo"].astype(str) + " — " + top10["lotacao"].astype(str)
 df_graf = top10.assign(Rotulo=rotulo)
 fig_top = px.bar(
     df_graf, x="valor_bruto_num", y="Rotulo", orientation="h",
