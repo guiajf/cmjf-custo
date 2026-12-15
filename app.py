@@ -1,0 +1,263 @@
+# cmjf_folha.py — Streamlit (adaptação do fp_cmjf.ipynb)
+import hashlib
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+
+st.set_page_config(
+    page_title="Folha de Pagamento – Câmara Municipal de Juiz de Fora (2025)",
+    layout="wide",
+    page_icon="🏛️",
+)
+
+# ------------------------------------------------------------------
+# 0. FORMATAÇÃO PT-BR
+# ------------------------------------------------------------------
+def moeda(real):
+    """Formata valores numéricos como moeda brasileira (R$)."""
+    try:
+        real = pd.to_numeric(real, errors="coerce")
+        if pd.isna(real):
+            return real
+        return f"R$ {real:_.2f}".replace(".", ",").replace("_", ".")
+    except (ValueError, TypeError):
+        return real
+
+def pct(valor):
+    try:
+        return f"{valor:.2f}%".replace(".", ",")
+    except (ValueError, TypeError):
+        return valor
+
+def limpar_valor_br(valor):
+    """Converte '4.868,74' / '*4.868,74' / '* **10.707,01' -> 4868.74."""
+    if pd.isna(valor):
+        return 0.0
+    s = str(valor).strip().replace("*", "").strip()
+    s = s.replace(".", "").replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return 0.0
+
+# ------------------------------------------------------------------
+# 1. PARSING DA COMPETÊNCIA "mm/aaaa" (13 = 13º salário)
+# ------------------------------------------------------------------
+def parse_competencia(valor):
+    if pd.isna(valor):
+        return (None, None, False)
+    s = str(valor).strip()
+    if "/" not in s:
+        return (None, None, False)
+    mm, aaaa = s.split("/", 1)
+    try:
+        mes, ano = int(mm), int(aaaa)
+    except ValueError:
+        return (None, None, False)
+    return (mes, ano, mes == 13)
+
+# ------------------------------------------------------------------
+# 2. CLASSIFICAÇÃO POR CATEGORIA (idêntica ao notebook)
+# ------------------------------------------------------------------
+def classificar_cargo(cargo):
+    cargo = str(cargo).upper().strip()
+    if "VEREADOR" in cargo:
+        return "1. Vereadores (Agentes Políticos)"
+    if "ASSESSOR" in cargo or "ASS. DE A. LEG" in cargo or "ASSIS. TÉC. LEG" in cargo:
+        return "2. Assessores e Comissionados"
+    if "ESTAGIÁRIO" in cargo or "ESTAGIARIO" in cargo:
+        return "4. Estagiários"
+    if "APOSENTADO" in cargo or "PENSIONISTA" in cargo:
+        return "5. Aposentados e Pensionistas"
+    if "CEDIDO" in cargo:
+        return "6. Cedidos (Outros Órgãos)"
+    return "3. Servidores Efetivos e de Carreira"
+
+CORES = {
+    "1. Vereadores (Agentes Políticos)":    "#FF4B4B",
+    "2. Assessores e Comissionados":        "#FFA500",
+    "3. Servidores Efetivos e de Carreira": "#00CC96",
+    "4. Estagiários":                       "#636EFA",
+    "5. Aposentados e Pensionistas":        "#AB63FA",
+    "6. Cedidos (Outros Órgãos)":           "#B0B0B0",
+}
+
+# ------------------------------------------------------------------
+# 3. CARGA E PREPARAÇÃO
+# ------------------------------------------------------------------
+@st.cache_data
+def carregar_dados(path_csv="fp_cmjf_2025.csv"):
+    df = pd.read_csv(path_csv, sep=",", encoding="utf-8")
+
+    # Padroniza nomes de colunas (minúsculas, sem espaço, sem acento)
+    df.columns = (
+        df.columns.str.strip().str.lower()
+          .str.replace(" ", "_")
+          .str.replace("ç", "c").str.replace("ã", "a")
+          .str.replace("é", "e").str.replace("ê", "e")
+          .str.replace("á", "a").str.replace("í", "i")
+          .str.replace("ó", "o").str.replace("ú", "u")
+    )
+
+    # Coluna de competência vem como "competência" -> "competencia"
+    # Coluna de nome vem como "nome"; pode haver "matrícula"
+    df["valor_bruto_num"] = df["valor_bruto"].apply(limpar_valor_br)
+    df["Categoria"] = df["cargo"].apply(classificar_cargo)
+
+    # Competência -> mes, ano, eh_13
+    comp = df["competencia"].apply(parse_competencia)
+    df["Mes"]  = comp.apply(lambda t: t[0])
+    df["Ano"]  = comp.apply(lambda t: t[1])
+    df["Eh13"] = comp.apply(lambda t: t[2])
+
+    return df
+
+# ------------------------------------------------------------------
+# 4. ANONIMIZAÇÃO DO TOP 10 (maior salário do ano por servidor)
+# ------------------------------------------------------------------
+def preparar_top10(df, incluir_13=True, agregacao="max"):
+    base = df.copy()
+    if not incluir_13:
+        base = base[~base["Eh13"]]
+
+    # Identificador anônimo: hash do nome (ou matrícula, se disponível)
+    chave = "matrícula" if "matrícula" in base.columns else "nome"
+    base["anon_id"] = base[chave].apply(
+        lambda x: hashlib.sha256(str(x).strip().encode("utf-8")).hexdigest()[:8]
+    )
+
+    if agregacao == "max":
+        idx = base.groupby("anon_id")["valor_bruto_num"].idxmax()
+        top = base.loc[idx].copy()
+    else:
+        top = (base.groupby("anon_id", as_index=False)
+                   .agg({"valor_bruto_num": "sum",
+                         "cargo": "first", "lotação": "first",
+                         "Ano": "first"}))
+        top["competencia"] = top["Ano"].astype(str) + " (soma)"
+
+    top = top.sort_values("valor_bruto_num", ascending=False).reset_index(drop=True)
+    return top
+
+# ------------------------------------------------------------------
+# 5. INTERFACE
+# ------------------------------------------------------------------
+st.title("🏛️ Segmentação da Folha de Pagamento — CM JF (2025)")
+st.caption("Fonte: `fp_cmjf_2025.csv`. Valores em R$ 1,00. "
+           "Top 10 anonimizado (sem nomes).")
+
+with st.sidebar:
+    st.header("Parâmetros do Top 10")
+    incluir_13 = st.checkbox("Incluir 13º salário no Top 10", value=True)
+    agregacao = st.radio(
+        "Se houver mais de um registro no ano:",
+        ["max", "sum"],
+        format_func=lambda x: "Maior valor do ano (recomendado)" if x == "max"
+                              else "Somar todos os registros",
+    )
+
+try:
+    df = carregar_dados("fp_cmjf_2025.csv")
+except FileNotFoundError:
+    st.error("Arquivo `fp_cmjf_2025.csv` não encontrado. "
+             "Coloque-o no mesmo diretório do app.")
+    st.stop()
+
+# ------------------------------------------------------------------
+# 6. RESUMO POR CATEGORIA
+# ------------------------------------------------------------------
+resumo = (df.groupby("Categoria")["valor_bruto_num"].sum()
+            .reset_index()
+            .rename(columns={"valor_bruto_num": "Total_Bruto"})
+            .sort_values("Categoria")
+            .reset_index(drop=True))
+total_folha = resumo["Total_Bruto"].sum()
+resumo["Perc"] = resumo["Total_Bruto"] / total_folha * 100
+resumo["Total_Formatado"] = resumo["Total_Bruto"].map(moeda)
+
+# ------------------------------------------------------------------
+# 7. KPIs
+# ------------------------------------------------------------------
+col1, col2, col3, col4 = st.columns(4)
+col1.metric("Total da Folha (Bruto)", moeda(total_folha))
+col2.metric("Vereadores",
+            moeda(resumo[resumo["Categoria"].str.contains("Vereadores")]["Total_Bruto"].sum()))
+col3.metric("Assessores/Comissionados",
+            moeda(resumo[resumo["Categoria"].str.contains("Assessores")]["Total_Bruto"].sum()))
+col4.metric("Servidores de Carreira",
+            moeda(resumo[resumo["Categoria"].str.contains("Servidores")]["Total_Bruto"].sum()))
+
+st.divider()
+
+# ------------------------------------------------------------------
+# 8. ROSCA
+# ------------------------------------------------------------------
+st.subheader("Distribuição do custo da folha por categoria")
+fig_pie = px.pie(
+    resumo, values="Total_Bruto", names="Categoria", hole=0.45,
+    color="Categoria", color_discrete_map=CORES,
+    title="Distribuição do Custo da Folha por Categoria",
+)
+fig_pie.update_traces(
+    textposition="inside", textinfo="percent+label",
+    hovertemplate="<b>%{label}</b><br>Valor: R$ %{value:,.2f}<extra></extra>",
+)
+fig_pie.update_layout(title_font_size=18, separators=",.")
+st.plotly_chart(fig_pie, use_container_width=True)
+
+# ------------------------------------------------------------------
+# 9. BARRAS
+# ------------------------------------------------------------------
+st.subheader("Valor total pago por categoria")
+fig_bar = px.bar(
+    resumo, x="Categoria", y="Total_Bruto", text="Total_Formatado",
+    color="Categoria", color_discrete_map=CORES,
+    title="Valor Total Pago por Categoria (R$)",
+)
+fig_bar.update_layout(showlegend=False, yaxis_title="Valor em R$",
+                      xaxis_title="", separators=",.",
+                      yaxis_tickformat="R$ ,.2f")
+fig_bar.update_traces(textposition="outside")
+st.plotly_chart(fig_bar, use_container_width=True)
+
+# ------------------------------------------------------------------
+# 10. TABELA DETALHADA
+# ------------------------------------------------------------------
+st.subheader("Resumo detalhado")
+tabela = resumo[["Categoria", "Total_Formatado", "Perc"]].copy()
+tabela["Perc"] = tabela["Perc"].apply(pct)
+tabela.loc[len(tabela)] = ["TOTAL GERAL", moeda(total_folha), pct(100)]
+tabela.columns = ["Categoria", "Total Bruto", "Percentual"]
+st.dataframe(tabela, use_container_width=True, hide_index=True)
+
+st.divider()
+
+# ------------------------------------------------------------------
+# 11. TOP 10 ANONIMIZADO
+# ------------------------------------------------------------------
+st.subheader("🔍 Top 10 Maiores Remunerações Brutas (anônimo)")
+top10 = preparar_top10(df, incluir_13=incluir_13, agregacao=agregacao).head(10)
+
+tabela_top = top10[["cargo", "lotação", "valor_bruto_num", "competencia"]].copy()
+tabela_top.insert(0, "Posição", range(1, len(tabela_top) + 1))
+tabela_top["valor_bruto_num"] = tabela_top["valor_bruto_num"].map(moeda)
+tabela_top.columns = ["Posição", "Cargo", "Lotação", "Valor Bruto", "Competência"]
+st.dataframe(tabela_top, use_container_width=True, hide_index=True)
+st.caption("Anonimizado: nomes e matrículas não são exibidos. "
+           "`Competência` = mês/ano do maior valor recebido no ano "
+           "(`13/aaaa` = 13º salário; `aaaa (soma)` = soma dos registros).")
+
+# Gráfico do Top 10
+rotulo = top10["cargo"] + " — " + top10["lotação"]
+df_graf = top10.assign(Rotulo=rotulo)
+fig_top = px.bar(
+    df_graf, x="valor_bruto_num", y="Rotulo", orientation="h",
+    text="valor_bruto_num", title="Top 10 remunerações brutas (anônimas)",
+)
+fig_top.update_traces(texttemplate="R$ %{x:,.2f}", textposition="outside")
+fig_top.update_layout(
+    yaxis={"categoryorder": "total ascending"},
+    xaxis_tickformat="R$ ,.2f", separators=",.",
+    height=520,
+)
+st.plotly_chart(fig_top, use_container_width=True)
