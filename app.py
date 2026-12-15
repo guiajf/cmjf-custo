@@ -117,26 +117,57 @@ def carregar_dados(path_csv="fp_cmjf_2025.csv"):
 # ------------------------------------------------------------------
 def preparar_top10(df, incluir_13=True, agregacao="max"):
     base = df.copy()
-    if not incluir_13:
-        base = base[~base["Eh13"]]
 
-    # Identificador anônimo: hash do nome (ou matrícula, se disponível)
-    chave = "matrícula" if "matrícula" in base.columns else "nome"
-    base["anon_id"] = base[chave].apply(
+    # Normaliza nomes de colunas para minúsculas sem acento
+    base.columns = (
+        base.columns.str.strip().str.lower()
+            .str.replace(" ", "_")
+            .str.replace("ç", "c").str.replace("ã", "a")
+            .str.replace("é", "e").str.replace("ê", "e")
+            .str.replace("á", "a").str.replace("í", "i")
+            .str.replace("ó", "o").str.replace("ú", "u")
+    )
+
+    # Detecta colunas essenciais (com variações)
+    col_valor = _col(base, "valor_bruto_num", "valor_bruto")
+    col_cargo = _col(base, "cargo")
+    col_lotac = _col(base, "lotacao", "lotação")
+    col_comp  = _col(base, "competencia", "competência")
+    col_nome  = _col(base, "nome", "matricula", "matrícula")
+    col_ano   = _col(base, "ano")
+
+    if not incluir_13 and "eh13" in base.columns:
+        base = base[~base["eh13"]]
+
+    # Identificador anônimo
+    base["anon_id"] = base[col_nome].apply(
         lambda x: hashlib.sha256(str(x).strip().encode("utf-8")).hexdigest()[:8]
     )
 
     if agregacao == "max":
-        idx = base.groupby("anon_id")["valor_bruto_num"].idxmax()
+        idx = base.groupby("anon_id")[col_valor].idxmax()
         top = base.loc[idx].copy()
-    else:
+        if col_comp not in top.columns:
+            top[col_comp] = (
+                top.get("mes", "").astype(str) + "/" + top.get("ano", "").astype(str)
+            )
+    else:  # sum
         top = (base.groupby("anon_id", as_index=False)
-                   .agg({"valor_bruto_num": "sum",
-                         "cargo": "first", "lotação": "first",
-                         "Ano": "first"}))
-        top["competencia"] = top["Ano"].astype(str) + " (soma)"
+                   .agg({col_valor: "sum",
+                         col_cargo: "first",
+                         col_lotac: "first",
+                         col_ano:   "first"}))
+        top[col_comp] = top[col_ano].astype(str) + " (soma)"
 
-    top = top.sort_values("valor_bruto_num", ascending=False).reset_index(drop=True)
+    top = top.sort_values(col_valor, ascending=False).reset_index(drop=True)
+
+    # Padroniza nomes de saída para o restante do app
+    top = top.rename(columns={
+        col_valor: "valor_bruto_num",
+        col_cargo: "cargo",
+        col_lotac: "lotacao",
+        col_comp:  "competencia",
+    })
     return top
 
 # ------------------------------------------------------------------
