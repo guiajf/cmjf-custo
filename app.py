@@ -186,7 +186,7 @@ def preparar_top10(df, incluir_13=True, agregacao="max"):
 # ------------------------------------------------------------------
 # 5. INTERFACE
 # ------------------------------------------------------------------
-st.title("🏛️ Custo do Legislativo — Juiz de Fora (2025)")
+st.title("🏛️ Quanto custou o Legislativo de JF em 2025?")
 st.caption("Fonte: `fp_cmjf_2025.csv`. Valores em R$ 1,00. "
            "Top 10 anonimizado (sem nomes).")
 
