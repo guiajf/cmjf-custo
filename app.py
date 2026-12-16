@@ -308,4 +308,117 @@ fig_top.update_layout(
     xaxis_tickformat="R$ ,.2f", separators=",.",
     height=520,
 )
-st.plotly_chart(fig_top, use_container_width=True)
+
+# ------------------------------------------------------------------
+# 12. CUSTO PER CAPITA — DOIS MÉTODOS
+# ------------------------------------------------------------------
+st.divider()
+st.subheader("💡 Custo per capita do Legislativo de Juiz de Fora (2025)")
+
+# População estimada de Juiz de Fora (IBGE, referência jul/2025)
+POPULACAO_JF_2025 = 567_730          # Estimativa IBGE 2025
+POPULACAO_JF_CENSO2022 = 540_756     # Censo 2022 (referência alternativa)
+
+# Despesa Orçamentária total do Legislativo em 2025 (Balanço Financeiro)
+DESPESA_ORCAMENTARIA_2025 = 61_163_970.30
+
+# Método 1: custo per capita da folha de pagamento (usa total_folha do app)
+per_capita_folha = total_folha / POPULACAO_JF_2025
+
+# Método 2: custo per capita da despesa orçamentária total
+per_capita_despesa = DESPESA_ORCAMENTARIA_2025 / POPULACAO_JF_2025
+
+# Também calcula com o Censo 2022 para referência
+per_capita_folha_censo = total_folha / POPULACAO_JF_CENSO2022
+per_capita_despesa_censo = DESPESA_ORCAMENTARIA_2025 / POPULACAO_JF_CENSO2022
+
+# ------------------------------------------------------------------
+# 12.1 KPIs lado a lado (estimativa IBGE 2025)
+# ------------------------------------------------------------------
+c1, c2, c3 = st.columns(3)
+c1.metric(
+    "Custo per capita — Folha",
+    moeda(per_capita_folha),
+    help="Total da folha bruta ÷ população estimada (IBGE 2025). "
+         "Inclui vereadores, assessores, servidores, estagiários, "
+         "aposentados e cedidos."
+)
+c2.metric(
+    "Custo per capita — Despesa Orçamentária",
+    moeda(per_capita_despesa),
+    help="Despesa Orçamentária total do Legislativo (BF 2025) ÷ população estimada. "
+         "Inclui folha, custeio, investimentos e transferências."
+)
+c3.metric(
+    "População estimada (IBGE 2025)",
+    f"{POPULACAO_JF_2025:,.0f}".replace(",", ".")
+)
+
+# ------------------------------------------------------------------
+# 12.2 Comparativo em tabela (dois métodos x duas bases populacionais)
+# ------------------------------------------------------------------
+st.markdown("**Comparativo dos dois métodos**")
+
+tabela_percapita = pd.DataFrame({
+    "Método": [
+        "Folha de pagamento (bruta)",
+        "Despesa Orçamentária total",
+    ],
+    "Base IBGE 2025 (567.730 hab.)": [
+        moeda(per_capita_folha),
+        moeda(per_capita_despesa),
+    ],
+    "Base Censo 2022 (540.756 hab.)": [
+        moeda(per_capita_folha_censo),
+        moeda(per_capita_despesa_censo),
+    ],
+})
+
+st.dataframe(tabela_percapita, use_container_width=True, hide_index=True)
+
+# ------------------------------------------------------------------
+# 12.3 Gráfico de barras comparativo
+# ------------------------------------------------------------------
+df_percapita = pd.DataFrame({
+    "Método": ["Folha de pagamento", "Despesa Orçamentária total"],
+    "IBGE 2025": [per_capita_folha, per_capita_despesa],
+    "Censo 2022": [per_capita_folha_censo, per_capita_despesa_censo],
+})
+
+fig_percapita = px.bar(
+    df_percapita.melt(id_vars="Método",
+                      value_vars=["IBGE 2025", "Censo 2022"],
+                      var_name="Base populacional",
+                      value_name="Valor"),
+    x="Método", y="Valor", color="Base populacional",
+    barmode="group", text="Valor",
+    title="Custo per capita do Legislativo de Juiz de Fora (2025)",
+)
+fig_percapita.update_traces(
+    texttemplate="R$ %{y:,.2f}", textposition="outside"
+)
+fig_percapita.update_layout(
+    yaxis_tickformat="R$ ,.2f", separators=",.",
+    yaxis_title="R$ por habitante/ano",
+    xaxis_title="",
+    height=450,
+)
+st.plotly_chart(fig_percapita, use_container_width=True)
+
+# ------------------------------------------------------------------
+# 12.4 Nota metodológica
+# ------------------------------------------------------------------
+st.caption(
+    f"**Metodologia**: "
+    f"(1) **Folha** = R$ {total_folha:,.2f} ÷ {POPULACAO_JF_2025:,.0f} hab. = "
+    f"**{moeda(per_capita_folha)}/hab./ano**. Reflete apenas o custo bruto da folha "
+    f"(vereadores, assessores, servidores, estagiários, aposentados e cedidos). "
+    f"(2) **Despesa Orçamentária** = R$ {DESPESA_ORCAMENTARIA_2025:,.2f} ÷ "
+    f"{POPULACAO_JF_2025:,.0f} hab. = **{moeda(per_capita_despesa)}/hab./ano**. "
+    f"Reflete o custo total do Legislativo (folha + custeio + investimentos + "
+    f"transferências). "
+    f"Para referência, com o Censo 2022 ({POPULACAO_JF_CENSO2022:,.0f} hab.), os valores "
+    f"seriam {moeda(per_capita_folha_censo)} e {moeda(per_capita_despesa_censo)}, "
+    f"respectivamente. "
+    f"Fontes: IBGE (população) e Balanço Financeiro 2025 (despesa orçamentária)."
+)
