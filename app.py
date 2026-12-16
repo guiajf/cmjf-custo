@@ -208,13 +208,22 @@ except FileNotFoundError:
     st.stop()
 
 # ------------------------------------------------------------------
-# 6. RESUMO POR CATEGORIA
+# 6. RESUMO POR CATEGORIA (com contagem de servidores distintos)
 # ------------------------------------------------------------------
-resumo = (df.groupby("Categoria")["valor_bruto_num"].sum()
-            .reset_index()
-            .rename(columns={"valor_bruto_num": "Total_Bruto"})
-            .sort_values("Categoria")
-            .reset_index(drop=True))
+# Chave de identificação do servidor: prefere matrícula; senão, nome
+chave_servidor = "matricula" if "matricula" in df.columns else "nome"
+
+resumo = (
+    df.groupby("Categoria")
+      .agg(
+          Total_Bruto=("valor_bruto_num", "sum"),
+          Qtd_Servidores=(chave_servidor, "nunique"),
+      )
+      .reset_index()
+      .sort_values("Categoria")
+      .reset_index(drop=True)
+)
+
 total_folha = resumo["Total_Bruto"].sum()
 resumo["Perc"] = resumo["Total_Bruto"] / total_folha * 100
 resumo["Total_Formatado"] = resumo["Total_Bruto"].map(moeda)
@@ -265,13 +274,18 @@ fig_bar.update_traces(textposition="outside")
 st.plotly_chart(fig_bar, use_container_width=True)
 
 # ------------------------------------------------------------------
-# 10. TABELA DETALHADA
+# 10. TABELA DETALHADA (com quantidade de servidores por categoria)
 # ------------------------------------------------------------------
 st.subheader("Resumo detalhado")
-tabela = resumo[["Categoria", "Total_Formatado", "Perc"]].copy()
+tabela = resumo[["Categoria", "Qtd_Servidores", "Total_Formatado", "Perc"]].copy()
 tabela["Perc"] = tabela["Perc"].apply(pct)
-tabela.loc[len(tabela)] = ["TOTAL GERAL", moeda(total_folha), pct(100)]
-tabela.columns = ["Categoria", "Total Bruto", "Percentual"]
+tabela.loc[len(tabela)] = [
+    "TOTAL GERAL",
+    resumo["Qtd_Servidores"].sum(),
+    moeda(total_folha),
+    pct(100),
+]
+tabela.columns = ["Categoria", "Qtd. Servidores", "Total Bruto", "Percentual"]
 st.dataframe(tabela, use_container_width=True, hide_index=True)
 
 st.divider()
