@@ -278,10 +278,14 @@ st.plotly_chart(fig_bar, use_container_width=True)
 # ------------------------------------------------------------------
 st.subheader("Resumo detalhado")
 tabela = resumo[["Categoria", "Qtd_Servidores", "Total_Formatado", "Perc"]].copy()
+
+# Converte para string -> alinhamento à esquerda automático e coluna mais estreita
+tabela["Qtd_Servidores"] = tabela["Qtd_Servidores"].astype(int).astype(str)
+
 tabela["Perc"] = tabela["Perc"].apply(pct)
 tabela.loc[len(tabela)] = [
     "TOTAL GERAL",
-    resumo["Qtd_Servidores"].sum(),
+    str(int(resumo["Qtd_Servidores"].sum())),
     moeda(total_folha),
     pct(100),
 ]
