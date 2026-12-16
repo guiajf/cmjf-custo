@@ -113,6 +113,19 @@ def carregar_dados(path_csv="fp_cmjf_2025.csv"):
     return df
 
 # ------------------------------------------------------------------
+# 3b. AUXILIAR: localiza coluna por candidatos (com variações)
+# ------------------------------------------------------------------
+def _col(df, *candidatos):
+    """Retorna o primeiro nome de coluna existente entre os candidatos."""
+    for c in candidatos:
+        if c in df.columns:
+            return c
+    raise KeyError(
+        f"Nenhuma das colunas {candidatos} encontrada. "
+        f"Colunas disponíveis: {list(df.columns)}"
+    )
+
+# ------------------------------------------------------------------
 # 4. ANONIMIZAÇÃO DO TOP 10 (maior salário do ano por servidor)
 # ------------------------------------------------------------------
 def preparar_top10(df, incluir_13=True, agregacao="max"):
